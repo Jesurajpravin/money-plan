@@ -44,6 +44,7 @@ button,input,select{font:inherit;color:inherit}
 <div class="wrap">
 <header class="top">
   <h1>Money plan</h1>
+  <button class="ib" id="imBtn" aria-label="Import bank statement" style="font-size:15px">⤓</button>
   <button class="ib" id="bk" aria-label="Backup and restore" style="font-size:16px">⇅</button>
   <div class="mon">
     <button class="ib" id="prev" aria-label="Previous month">‹</button>
@@ -155,6 +156,23 @@ button,input,select{font:inherit;color:inherit}
   <div class="acts" style="margin-top:12px"><button type="button" class="btn" id="iAdd">+ Add to this line</button></div>
 </section>
 
+<section class="sheet" id="imSheet" role="dialog" aria-modal="true" aria-labelledby="imT">
+  <h2 id="imT">Import a bank statement</h2>
+  <div id="imPick">
+    <p class="empty" style="padding:0 0 12px">Choose a statement downloaded from your bank or card: PDF, Excel or CSV. Everything is read on this phone and nothing is uploaded. Card bill payments, salary and EMI conversions are skipped automatically, so nothing is counted twice.</p>
+    <label class="fld"><span>Statement file</span><input class="in" type="file" id="imFile" accept=".pdf,.csv,.xls,.xlsx,application/pdf,text/csv" style="padding-top:11px"></label>
+    <label class="fld" id="imPwBox" hidden><span>PDF password</span><input class="in" id="imPw" type="password" autocomplete="off"></label>
+    <div class="acts"><button type="button" class="btn" id="imClose">Close</button><button type="button" class="btn pri" id="imRead">Read statement</button></div>
+  </div>
+  <div id="imReview" hidden>
+    <p class="status" id="imSum" style="margin:0 0 8px"></p>
+    <p class="empty" style="padding:0 0 8px">Check the line for each item. Your changes are remembered for next time.</p>
+    <div id="imList"></div>
+    <div class="acts" style="position:sticky;bottom:0;background:var(--panel);padding-top:10px"><button type="button" class="btn" id="imBack">Back</button><button type="button" class="btn pri" id="imGo">Add entries</button></div>
+  </div>
+  <p class="err" id="imErr"></p>
+</section>
+
 <section class="sheet" id="bkSheet" role="dialog" aria-modal="true" aria-labelledby="bkT">
   <h2 id="bkT">Backup and restore</h2>
   <p class="empty" style="padding:0 0 12px">Your entries are stored only on this phone. Save a backup now and then, for example to Files or iCloud Drive, so you don't lose them if you delete the app or change phones.</p>
@@ -184,7 +202,7 @@ const GROUPS=['Fixed','Living','Debt','Protection','Annual fund','Planned purcha
 const SAVE=new Set(ITEMS.filter(i=>i.g==='Savings').map(i=>i.k));
 const byK=Object.fromEntries(ITEMS.map(i=>[i.k,i]));
 const MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-const MONTHS=MN.map((n,i)=>({key:'2027-'+String(i+1).padStart(2,'0'),label:n+' 2027',i}));
+const MONTHS=[{key:'2026-11',label:'Nov 2026',i:0,pre:1},{key:'2026-12',label:'Dec 2026',i:0,pre:1}].concat(MN.map((n,i)=>({key:'2027-'+String(i+1).padStart(2,'0'),label:n+' 2027',i})));
 const CARD=[25015,17090,17090,17090,17090,11800,830,830,0,0,0,0];
 function basePlan(i){
   const p={rent:21000,tithe:19400,car:12000,household:20000,util:2000,fuel:5000,shop:i<6?0:5000,emi:CARD[i],term:2000,health:1500,fest:5000,chit:10000,goldrd:17000,nifty:29900};
@@ -202,7 +220,7 @@ const pct=(a,p)=>p>0?Math.min(100,a/p*100):(a>0?100:0);
 
 function render(){
   const m=MONTHS[cur],t=totals(m);
-  $('mlabel').textContent=m.label;$('prev').disabled=cur===0;$('next').disabled=cur===11;
+  $('mlabel').textContent=m.label;$('prev').disabled=cur===0;$('next').disabled=cur===MONTHS.length-1;
   const left=t.ps-t.as;
   $('hlab').textContent=left>=0?'Left to spend this month':'Over budget this month';
   $('hbig').textContent=rs(Math.abs(left));$('hbig').className='big num'+(left<0?' over':'');
@@ -212,10 +230,10 @@ function render(){
   $('kinv').textContent=rs(t.av);$('kplan').textContent=rs(t.pv);$('kinc').textContent=rs(t.inc);
   $('krate').textContent=(t.inc?(t.pv/t.inc*100).toFixed(1):0)+'%';
   $('tmonth').setAttribute('aria-selected',view==='month');$('tyear').setAttribute('aria-selected',view==='year');
-  $('view').innerHTML=view==='month'?monthHTML(t):yearHTML();
+  $('view').innerHTML=view==='month'?monthHTML(t,m):yearHTML();
 }
-function monthHTML(t){
-  return GROUPS.map(g=>{
+function monthHTML(t,m){
+  return (m.pre?'<p class="empty" style="padding:4px 0 0">No separate plan for '+m.label+', so this uses the Jan 2027 plan.</p>':'')+GROUPS.map(g=>{
     const its=ITEMS.filter(i=>i.g===g);let gp=0,ga=0;
     const rows=its.map(it=>{const p=t.p[it.k]||0,a=t.a[it.k]||0;gp+=p;ga+=a;const c=SAVE.has(it.k)?'':cls(a,p);
       return `<button class="row" data-k="${it.k}"><div class="rt"><span>${esc(it.n)}</span><span class="num"><b class="${c==='o'?'o':''}">${rs(a)}</b> / ${rs(p)}</span></div><div class="bar"><i class="${c}" style="width:${pct(a,p)}%"></i></div></button>`}).join('');
@@ -223,7 +241,7 @@ function monthHTML(t){
 }
 function yearHTML(){
   let sp=0,sa=0,vp=0,va=0;
-  const rows=MONTHS.map(m=>{const t=totals(m);sp+=t.ps;sa+=t.as;vp+=t.pv;va+=t.av;const c=cls(t.as,t.ps);
+  const rows=MONTHS.filter(m=>!m.pre).map(m=>{const t=totals(m);sp+=t.ps;sa+=t.as;vp+=t.pv;va+=t.av;const c=cls(t.as,t.ps);
     return `<div class="row"><div class="rt"><span>${m.label}</span><span class="num"><b class="${c==='o'?'o':''}">${rs(t.as)}</b> / ${rs(t.ps)} spent</span></div><div class="bar"><i class="${c}" style="width:${pct(t.as,t.ps)}%"></i></div><div class="rt" style="margin:6px 0 0"><span class="num" style="color:var(--mute);font-size:14px">Invested ${rs(t.av)} of ${rs(t.pv)}</span><span class="num">${(t.pv/t.inc*100).toFixed(1)}% plan</span></div></div>`}).join('');
   return `<div class="grp"><span>2027 at a glance</span><span class="num">${rs(sa)} / ${rs(sp)}</span></div><div class="list yr">${rows}</div><p class="empty">Planned savings for the year: <b class="num">${rs(vp)}</b>. Invested so far: <b class="num">${rs(va)}</b>.</p>`;
 }
@@ -231,7 +249,7 @@ function yearHTML(){
 /* sheets */
 let selK='household',openK=null,lastDel=null,toastTimer=null;
 function openSheet(id){$('scrim').classList.add('on');$(id).classList.add('on')}
-function closeSheets(){$('scrim').classList.remove('on');for(const x of ['addSheet','itemSheet','bkSheet'])$(x).classList.remove('on');openK=null}
+function closeSheets(){$('scrim').classList.remove('on');for(const x of ['addSheet','itemSheet','bkSheet','imSheet'])$(x).classList.remove('on');openK=null}
 function chips(){$('aChips').innerHTML=ITEMS.map(i=>`<button type="button" class="chip" data-k="${i.k}" aria-pressed="${i.k===selK}">${esc(i.n.replace(/ \(.*\)/,''))}</button>`).join('')}
 function openAdd(k){
   selK=k||selK;chips();const m=MONTHS[cur],td=today();
@@ -252,7 +270,7 @@ function openItem(k){
 function toast(msg,undo){$('toastT').textContent=msg;$('toastU').style.display=undo?'':'none';$('toast').classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('on'),5000)}
 const amt=v=>{const n=parseFloat(String(v).replace(/[,₹\s]/g,''));return isFinite(n)?Math.round(n*100)/100:NaN};
 
-$('prev').onclick=()=>{if(cur>0){cur--;render()}};$('next').onclick=()=>{if(cur<11){cur++;render()}};
+$('prev').onclick=()=>{if(cur>0){cur--;render()}};$('next').onclick=()=>{if(cur<MONTHS.length-1){cur++;render()}};
 $('tmonth').onclick=()=>{view='month';render()};$('tyear').onclick=()=>{view='year';render()};
 $('fab').onclick=()=>openAdd();$('scrim').onclick=closeSheets;$('aCancel').onclick=closeSheets;$('iClose').onclick=closeSheets;
 $('iAdd').onclick=()=>openAdd(openK);
@@ -294,8 +312,9 @@ const LOCAL={doc(id){id=id||('e'+Date.now().toString(36)+Math.random().toString(
 function onSnap(s){
   entries=new Map();ov={};
   for(const d of s.docs){const x=d.data();if(!x)continue;
-    if(x.t==='e'&&typeof x.a==='number'&&byK[x.k]&&typeof x.m==='string')entries.set(d.id,{m:x.m,k:x.k,a:x.a,d:String(x.d||x.m+'-01'),n:String(x.n||''),ts:Number(x.ts)||0});
-    else if(x.t==='p'&&typeof x.m==='string'&&x.v&&typeof x.v==='object')ov[x.m]={...x.v};}
+    if(x.t==='e'&&typeof x.a==='number'&&byK[x.k]&&typeof x.m==='string')entries.set(d.id,{m:x.m,k:x.k,a:x.a,d:String(x.d||x.m+'-01'),n:String(x.n||''),ts:Number(x.ts)||0,fp:typeof x.fp==='string'?x.fp:''});
+    else if(x.t==='p'&&typeof x.m==='string'&&x.v&&typeof x.v==='object')ov[x.m]={...x.v};
+    else if(d.id==='rules'&&x.t==='r'&&x.v&&typeof x.v==='object')learned={...x.v};}
   render();if(openK&&$('itemSheet').classList.contains('on')){const k=openK;$('itemSheet').classList.remove('on');openItem(k)}
 }
 if(storageOK){C=LOCAL;ready=true;canWrite=true;setStatus('Saved on this phone · works offline');
@@ -329,6 +348,109 @@ $('bkRestore').onclick=()=>{const f=$('bkFile').files&&$('bkFile').files[0];
   else if($('bkText').value.trim())restore($('bkText').value.trim());
   else $('bkErr').textContent='Choose a backup file or paste backup text first.'};
 window.addEventListener('storage',e=>{if(e.key===KEY){try{store=JSON.parse(e.newValue||'{}')||{}}catch(x){}emit()}});
+/* ---------- statement import ---------- */
+const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',PDFW='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',XLSXJS='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+const loaded={};function loadScript(src){return loaded[src]||(loaded[src]=new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>{delete loaded[src];no(new Error('net'))};document.head.appendChild(s)}))}
+const MON={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+const pad=n=>String(n).padStart(2,'0');
+function ymd(y,m,d){y=+y;if(y<100)y+=2000;m=+m;d=+d;if(!(y>2000&&m>=1&&m<=12&&d>=1&&d<=31))return null;return y+'-'+pad(m)+'-'+pad(d)}
+const DRE=/(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4}|\d{2})(?!\d)|(\d{1,2})[ -]([A-Za-z]{3})[a-z]*\.?[ -]'?(\d{4}|\d{2})(?!\d)|(\d{4})-(\d{2})-(\d{2})/;
+function dateIn(s){const m=String(s).match(DRE);if(!m)return null;let d=null;
+  if(m[1])d=ymd(m[3],m[2],m[1]);else if(m[4]){const mo=MON[m[5].toLowerCase()];d=mo?ymd(m[6],mo,m[4]):null}else if(m[7])d=ymd(m[7],m[8],m[9]);
+  return d?{d,idx:m.index,len:m[0].length}:null}
+function cellDate(v){if(typeof v==='number'&&v>30000&&v<70000){const t=new Date(Math.round((v-25569)*864e5));return ymd(t.getUTCFullYear(),t.getUTCMonth()+1,t.getUTCDate())}const r=dateIn(v);return r?r.d:null}
+function num(v){if(typeof v==='number')return v;const s=String(v||'').replace(/[₹,\s]|Rs\.?|INR/gi,'').replace(/(Cr|Dr)\.?$/i,'');const n=parseFloat(s);return isFinite(n)?n:0}
+const AMT=/\d{1,3}(?:,\d{2,3})+\.\d{2}|\d+\.\d{2}/g;
+
+async function pdfLines(buf,pw){
+  await loadScript(PDFJS);const lib=window.pdfjsLib;lib.GlobalWorkerOptions.workerSrc=PDFW;
+  const doc=await lib.getDocument({data:buf,password:pw||undefined}).promise;const out=[];
+  for(let p=1;p<=doc.numPages;p++){const tc=await (await doc.getPage(p)).getTextContent();const rows=[];
+    for(const it of tc.items){if(!it.str||!it.str.trim())continue;const y=it.transform[5];let r=rows.find(r=>Math.abs(r.y-y)<3);if(!r){r={y,it:[]};rows.push(r)}r.it.push({x:it.transform[4],s:it.str})}
+    rows.sort((a,b)=>b.y-a.y);for(const r of rows){r.it.sort((a,b)=>a.x-b.x);out.push(r.it.map(i=>i.s).join(' ').replace(/\s+/g,' ').trim())}}
+  return out}
+function fromLines(lines){
+  const CARD=/(\d{1,3}(?:,\d{2,3})+\.\d{2}|\d+\.\d{2})\s*(D|C|M|Dr|Cr|Debit|Credit)\.?\s*$/i;
+  const tx=[];
+  if(lines.filter(l=>CARD.test(l)).length>=2){let last=null;
+    for(const l of lines){const di=dateIn(l.slice(0,22));if(di)last=di.d;const m=l.match(CARD);if(!m||!last)continue;
+      let desc=l.slice(0,m.index);if(di)desc=desc.slice(0,di.idx)+desc.slice(di.idx+di.len);
+      tx.push({d:last,a:num(m[1]),cr:/^(c|cr|credit)$/i.test(m[2]),desc:desc.replace(/₹/g,'').trim()})}
+    return tx}
+  let cur=null,pend=[];const blocks=[];
+  for(const l of lines){const di=dateIn(l.slice(0,25));
+    if(di){if(cur)cur.txt.push(...pend.slice(0,-1).slice(0,4));cur={d:di.d,txt:pend.slice(-1).concat(l.slice(0,di.idx).replace(/^\s*\d{1,4}\s*$/,'')+' '+l.slice(di.idx+di.len)),has:!!l.match(AMT)};pend=[];blocks.push(cur)}
+    else if(cur){if(cur.has)pend.push(l);else{cur.txt.push(l);if(l.match(AMT))cur.has=true}}}
+  if(cur)cur.txt.push(...pend.slice(0,3));
+  let prev=null;
+  for(const b of blocks){const t=b.txt.join(' ');const am=t.match(AMT);if(!am)continue;
+    const a=num(am.length>=2?am[am.length-2]:am[0]),bal=am.length>=2?num(am[am.length-1]):null;if(!(a>0))continue;
+    let cr;if(bal!=null&&prev!=null){const dl=bal-prev;cr=Math.abs(dl-a)<1?true:Math.abs(dl+a)<1?false:/salary|credit|refund|deposit/i.test(t)}else cr=/salary|refund|deposit|interest credit/i.test(t);
+    if(bal!=null)prev=bal;
+    tx.push({d:b.d,a,cr,desc:t.replace(AMT,'').replace(/^\s*\d{1,4}\s+/,'').replace(/\s+/g,' ').trim()})}
+  return tx}
+function fromTable(rows){
+  const hi=rows.findIndex(r=>r.some(c=>/date/i.test(c))&&r.some(c=>/withdraw|debit|dr\.?\s*amount|amount/i.test(c)));if(hi<0)return[];
+  const h=rows[hi].map(c=>String(c).toLowerCase());const col=re=>h.findIndex(c=>re.test(c));
+  const cD=col(/date/),cX=col(/remark|narration|description|particular|detail/),cW=col(/withdraw|debit|dr\.?\s*amount|^dr$/),cC=col(/deposit|credit|cr\.?\s*amount|^cr$/),cA=col(/amount/),cT=col(/dr\s*\/\s*cr|cr\s*\/\s*dr|type|debit\s*\/\s*credit/);
+  const tx=[];
+  for(const r of rows.slice(hi+1)){const d=cellDate(r[cD]);if(!d)continue;let a=0,cr=false;
+    if(cW>=0&&num(r[cW])>0)a=num(r[cW]);else if(cC>=0&&num(r[cC])>0){a=num(r[cC]);cr=true}
+    else if(cA>=0){a=num(r[cA]);if(a<0){a=-a}else if(cT>=0)cr=/cr|credit/i.test(r[cT])}
+    if(a>0)tx.push({d,a,cr,desc:String(cX>=0?r[cX]:r.filter((c,i)=>i!==cD&&typeof c==='string').join(' ')).replace(/\s+/g,' ').trim()})}
+  return tx}
+
+function mkey(desc){let s=desc.toUpperCase();const cut=s.search(/\s(UPI|BIL|NEFT|IMPS|MMT)[\/-]/);
+  if(cut>1)s=s.slice(0,cut);else{const p=s.split('/');if(p.length>2)s=/^BIL/.test(p[0])&&p[3]?p[3]:p[1]}
+  s=s.replace(/^[#*\s]+/,'').replace(/^(PAYU|PPSL|PAY|ING|RAZORPAY|BILLDESK)\*/,'').replace(/[^A-Z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
+  return s.split(' ').slice(0,2).join(' ').slice(0,30)}
+const STRONG=[[/cred club|credit ?card|card payment|payment received|autopay.*card|transfer to merchant emi|pay in emis/i,'skip'],[/salary|valeo/i,'skip'],[/car loan|vehicle loan/i,'car'],[/\brent\b/i,'rent'],[/\bemi\b|interest on emi|igst|gst db|emi proc fee/i,'emi'],[/tithe|church|offering/i,'tithe']];
+const SOFT=[[/swiggy|zomato|sea ?fo|food|hotel|bakery|super ?market|mart\b|grocer|kaleesuwar|bigbasket|blinkit|zepto|dmart|milk|vegetable|sproutz|meat|chicken|fish|restaurant|cafe|biryani|sweets/i,'household'],
+ [/petrol|cng|fuel|agenc|hpcl|iocl|bpcl|indian ?oil|fastag|toll/i,'fuel'],[/airtel|jio|bsnl|recharge|electric|tneb|tangedco|broadband|fibernet|utility|lity@|bill ?pay/i,'util'],
+ [/amazon|flipkart|pothys|myntra|ajio|ikea|meesho|decathlon|nykaa|croma|reliance digital/i,'shop'],[/chit|jewel|tanishq|lalitha|grt\b|kalyan/i,'chit'],
+ [/mutual ?fund|\bsip\b|zerodha|groww|kuvera|coin by|bse ?star|nippon|icici pru/i,'nifty'],[/insurance|lic\b|premium/i,'term']];
+let learned={};
+function suggest(t){if(t.cr)return'skip';for(const [re,k] of STRONG)if(re.test(t.desc))return k;
+  if(t.key&&learned[t.key])return learned[t.key];for(const [re,k] of SOFT)if(re.test(t.desc))return k;return t.a<=2000?'household':''}
+
+let imp=[];
+const opts=k=>'<option value="">Choose…</option>'+ITEMS.map(i=>`<option value="${i.k}"${i.k===k?' selected':''}>${esc(i.n.replace(/ \(.*\)/,''))}</option>`).join('')+`<option value="skip"${k==='skip'?' selected':''}>Skip (not an expense)</option>`;
+function impSummary(){const add=imp.filter(t=>t.k&&t.k!=='skip'),un=imp.filter(t=>!t.k).length;
+  $('imSum').textContent=imp.length+' found · '+add.length+' to add ('+rs(add.reduce((s,t)=>s+t.a,0))+')'+(un?' · '+un+' need a line':'');
+  $('imGo').disabled=!add.length;$('imGo').textContent='Add '+add.length+' entries'}
+function impRender(){
+  $('imList').innerHTML=imp.map((t,i)=>`<div class="ent"><div><span class="num">${rs(t.a)}${t.cr?' <small style="display:inline">credit</small>':''}</span><small>${esc(t.d)} · ${esc(t.desc.slice(0,60))}${t.note?' · <b>'+esc(t.note)+'</b>':''}</small></div><select class="in" style="width:42%;height:44px" data-i="${i}" aria-label="Budget line">${opts(t.k)}</select></div>`).join('')||'<p class="empty">No transactions found in this file.</p>';
+  impSummary()}
+async function readFile(f,pw){
+  const buf=await f.arrayBuffer();
+  if(/\.pdf$/i.test(f.name)||f.type==='application/pdf')return fromLines(await pdfLines(new Uint8Array(buf),pw));
+  await loadScript(XLSXJS);const wb=XLSX.read(buf,{type:'array'});let tx=[];
+  for(const n of wb.SheetNames){tx=tx.concat(fromTable(XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:''})))}return tx}
+async function startImport(){
+  const f=$('imFile').files&&$('imFile').files[0];if(!f){$('imErr').textContent='Choose a statement file first.';return}
+  $('imErr').textContent='';$('imRead').disabled=true;$('imRead').textContent='Reading…';
+  try{const raw=await readFile(f,$('imPw').value);const fps=new Set([...entries.values()].map(e=>e.fp).filter(Boolean));const inApp=new Set(MONTHS.map(m=>m.key));
+    imp=raw.map(t=>{t.key=mkey(t.desc);t.fp=t.d+'|'+t.a.toFixed(2)+'|'+t.key;t.k=suggest(t);t.k0=t.k;
+      if(fps.has(t.fp)){t.k='skip';t.note='already added'}else if(!inApp.has(t.d.slice(0,7))){t.k='skip';t.note='outside the app\'s months'}return t});
+    imp.sort((a,b)=>a.d.localeCompare(b.d));$('imPick').hidden=true;$('imReview').hidden=false;impRender()}
+  catch(e){if(e&&e.name==='PasswordException'){$('imPwBox').hidden=false;$('imErr').textContent=$('imPw').value?'Wrong password. Try again.':'This PDF has a password. Enter it and tap Read again.'}
+    else if(e&&e.message==='net')$('imErr').textContent='Reading statements needs an internet connection the first time. Connect and try again.';
+    else $('imErr').textContent='Could not read this file. Try the CSV or Excel download from your bank instead.'}
+  finally{$('imRead').disabled=false;$('imRead').textContent='Read statement'}}
+$('imBtn').onclick=()=>{closeSheets();imp=[];$('imPick').hidden=false;$('imReview').hidden=true;$('imPwBox').hidden=true;$('imPw').value='';$('imFile').value='';$('imErr').textContent='';openSheet('imSheet')};
+$('imClose').onclick=closeSheets;$('imBack').onclick=()=>{$('imPick').hidden=false;$('imReview').hidden=true};
+$('imRead').onclick=startImport;
+$('imList').onchange=e=>{const s=e.target.closest('select');if(!s)return;imp[+s.dataset.i].k=s.value;impSummary()};
+$('imGo').onclick=async()=>{
+  if(!C){$('imErr').textContent="This phone's storage is unavailable.";return}
+  const add=imp.filter(t=>t.k&&t.k!=='skip'&&MONTHS.some(m=>m.key===t.d.slice(0,7)));$('imGo').disabled=true;let n=0;
+  try{for(const t of add){await C.doc().set({t:'e',m:t.d.slice(0,7),k:t.k,a:t.a,d:t.d,n:t.desc.slice(0,80),ts:Date.now(),fp:t.fp,src:'import'});n++}
+    const nl={...learned};let ch=false;for(const t of imp)if(t.key&&t.k&&t.k!==t.k0&&!t.note){nl[t.key]=t.k;ch=true}
+    if(ch)await C.doc('rules').set({t:'r',v:nl});
+    closeSheets();toast('Added '+n+' entries from your statement')}
+  catch(e){$('imErr').textContent='Saved '+n+' of '+add.length+'. Storage problem: '+(e&&e.code==='quota_exceeded'?'phone storage is full.':'try again.')}
+  finally{$('imGo').disabled=false}};
+
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 }
 </script>
